@@ -77,7 +77,7 @@ class StepperRow(QWidget):
         self.readout = QLabel()
         self.readout.setStyleSheet(VAL_CSS)
         self.readout.setAlignment(Qt.AlignCenter)
-        self.readout.setMinimumWidth(170)
+        self.readout.setMinimumWidth(215)   # fits '2000 ft AGL' without crowding
 
         # keep the three controls together so they are reachable with one
         # thumb, rather than spread to opposite edges of a 1024px screen
@@ -210,17 +210,52 @@ class SettingsView(QWidget):
         lay.addWidget(rings)
 
         self.ring_rows = {}
+
+        # One ceiling for the whole protected volume.
+        self.ceiling_row = StepperRow(
+            "Protected ceiling",
+            "Top of your protected volume. Traffic above this is ignored "
+            "however close it passes.",
+            s.ceiling_agl_ft, 100.0, "{:.0f} ft AGL", 100.0, 10000.0)
+        self.ceiling_row.changed.connect(
+            lambda v: self._set_ring("ceiling_agl_ft", v))
+        lay.addWidget(self.ceiling_row)
+        self.ring_rows["ceiling_agl_ft"] = self.ceiling_row
+
+        self.tier_btn = QPushButton()
+        self.tier_btn.setMinimumHeight(44)
+        self.tier_btn.setCheckable(True)
+        self.tier_btn.setStyleSheet(ACTION_BTN)
+        self.tier_btn.setFocusPolicy(Qt.NoFocus)
+        self.tier_btn.clicked.connect(self._toggle_ceiling_mode)
+        lay.addWidget(self.tier_btn)
+        lay.addWidget(_divider())
+
+        radii = QLabel("RING RADII")
+        radii.setStyleSheet(f"color:{NEON}; font-size:13px; font-weight:bold;"
+                            " letter-spacing:2px;")
+        lay.addWidget(radii)
+
         for key, title, step, fmt, lo, hi in (
                 ("advisory_nm", "Advisory radius", 0.5, "{:.1f} nm", 0.5, 20.0),
-                ("advisory_agl_ft", "Advisory ceiling", 250.0, "{:.0f} ft AGL", 250.0, 10000.0),
                 ("warning_nm", "Warning radius", 0.25, "{:.2f} nm", 0.25, 10.0),
+                ("alert_nm", "Alert radius", 0.1, "{:.2f} nm", 0.1, 5.0)):
+            row = StepperRow(title, "", getattr(s, key), step, fmt, lo, hi)
+            row.changed.connect(lambda v, k=key: self._set_ring(k, v))
+            lay.addWidget(row)
+            self.ring_rows[key] = row
+
+        # Per-ring ceilings, only meaningful in tiered mode.
+        self.tier_rows = {}
+        for key, title, step, fmt, lo, hi in (
+                ("advisory_agl_ft", "Advisory ceiling", 250.0, "{:.0f} ft AGL", 250.0, 10000.0),
                 ("warning_agl_ft", "Warning ceiling", 100.0, "{:.0f} ft AGL", 100.0, 5000.0),
-                ("alert_nm", "Alert radius", 0.1, "{:.2f} nm", 0.1, 5.0),
                 ("alert_agl_ft", "Alert ceiling", 100.0, "{:.0f} ft AGL", 100.0, 3000.0)):
             row = StepperRow(title, "", getattr(s, key), step, fmt, lo, hi)
             row.changed.connect(lambda v, k=key: self._set_ring(k, v))
             lay.addWidget(row)
             self.ring_rows[key] = row
+            self.tier_rows[key] = row
         lay.addWidget(_divider())
 
         save_row = QHBoxLayout()
@@ -269,6 +304,12 @@ class SettingsView(QWidget):
         setattr(self.monitor.settings, key, value)
         self._dirty()
 
+    def _toggle_ceiling_mode(self):
+        s = self.monitor.settings
+        s.single_ceiling = not s.single_ceiling
+        self._refresh_toggles()
+        self._dirty()
+
     def _toggle_auto_altimeter(self):
         s = self.monitor.settings
         s.auto_altimeter = not s.auto_altimeter
@@ -314,6 +355,14 @@ class SettingsView(QWidget):
         self.auto_elev_btn.setText(
             "ELEVATION: AUTO" if s.auto_site_elev else "ELEVATION: MANUAL")
         self.auto_elev_btn.setChecked(s.auto_site_elev)
+        self.tier_btn.setText("CEILING: SINGLE" if s.single_ceiling
+                              else "CEILING: PER-RING")
+        self.tier_btn.setChecked(s.single_ceiling)
+        # hide whichever ceiling controls are not in use, so the page never
+        # shows a number that is being ignored
+        self.ceiling_row.setVisible(s.single_ceiling)
+        for row in self.tier_rows.values():
+            row.setVisible(not s.single_ceiling)
         # manual steppers are pointless while auto is overwriting them
         self.altimeter.set_locked(s.auto_altimeter)
         self.elevation.set_locked(s.auto_site_elev)

@@ -36,13 +36,15 @@ class AlertSettings:
     auto_site_elev: bool = True             # take site elevation from GPS
     auto_altimeter: bool = True             # derive altimeter from aircraft baro/geom
     aircraft_json_url: str = "http://127.0.0.1/tar1090/data/aircraft.json"
-    # Advisory ring
+    # Protected volume: one ceiling, all rings. Traffic above it is ignored
+    # entirely; below it, urgency is decided by horizontal distance alone.
+    ceiling_agl_ft: float = 2000.0
+    single_ceiling: bool = True
+    # Per-ring ceilings, used only when single_ceiling is False
     advisory_nm: float = 3.0
     advisory_agl_ft: float = 2000.0
-    # Warning ring
     warning_nm: float = 1.5
     warning_agl_ft: float = 1000.0
-    # Alert ring
     alert_nm: float = 0.5
     alert_agl_ft: float = 700.0
     # Predictive: warn if CPA inside this distance within this many seconds
@@ -159,21 +161,36 @@ class AlertMonitor:
         self.threats: list[Threat] = []
 
     # level for one aircraft given thresholds scaled by mult / offset
+    def _ceilings(self):
+        """(alert, warning, advisory) ceilings in ft AGL.
+
+        With single_ceiling the protected volume is one slab: anything above
+        the ceiling is ignored, and urgency below it comes from horizontal
+        distance alone. Unknown altitude is still treated as low, since a
+        target we cannot height-check is the one to worry about.
+        """
+        s = self.settings
+        if s.single_ceiling:
+            c = s.ceiling_agl_ft
+            return c, c, c
+        return s.alert_agl_ft, s.warning_agl_ft, s.advisory_agl_ft
+
     def _level(self, dist, agl, cpa, t_cpa, mult, ft_add, tisb):
         s = self.settings
         r = mult * (s.tisb_radius_mult if tisb else 1.0)
+        alert_c, warn_c, adv_c = self._ceilings()
         low = lambda ceiling: agl is None or agl <= ceiling + ft_add
         reasons = []
-        if dist <= s.alert_nm * r and low(s.alert_agl_ft):
+        if dist <= s.alert_nm * r and low(alert_c):
             return Level.ALERT, ["inside alert ring"]
-        if dist <= s.warning_nm * r and low(s.warning_agl_ft):
+        if dist <= s.warning_nm * r and low(warn_c):
             reasons.append("inside warning ring")
         if (t_cpa > 0 and cpa <= s.cpa_nm * r and t_cpa <= s.cpa_horizon_s
-                and low(s.warning_agl_ft)):
+                and low(warn_c)):
             reasons.append(f"projected CPA {cpa:.1f} nm in {t_cpa:.0f}s")
         if reasons:
             return Level.WARNING, reasons
-        if dist <= s.advisory_nm * r and low(s.advisory_agl_ft):
+        if dist <= s.advisory_nm * r and low(adv_c):
             return Level.ADVISORY, ["inside advisory ring"]
         return Level.NONE, []
 

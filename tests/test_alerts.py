@@ -145,6 +145,42 @@ def test_gps_altitude_parsing():
     assert derived is not None and abs(derived[0] - 400.2) < 1.0
 
 
+def test_single_ceiling_vs_tiered():
+    """The modes genuinely differ: high-but-close traffic."""
+    # 1600 ft AGL at 0.3 nm. Tiered: too high for the 700 ft alert ceiling,
+    # so only ADVISORY. Single 2000 ft ceiling: inside the volume and inside
+    # the alert ring, so ALERT.
+    s = settings(); s.single_ceiling = False
+    st = FakeStore(); m = AlertMonitor(st, s)
+    st.ac = [FakeAc("x", nm_north(0.3), -76.7, 2000)]
+    assert m.update()[0].level == Level.ADVISORY
+
+    s2 = settings(); s2.single_ceiling = True; s2.ceiling_agl_ft = 2000.0
+    st2 = FakeStore(); m2 = AlertMonitor(st2, s2)
+    st2.ac = [FakeAc("x", nm_north(0.3), -76.7, 2000)]
+    assert m2.update()[0].level == Level.ALERT
+
+
+def test_single_ceiling_excludes_above():
+    """Above the ceiling nothing fires, however close it is."""
+    s = settings(); s.single_ceiling = True; s.ceiling_agl_ft = 1000.0
+    st = FakeStore(); m = AlertMonitor(st, s)
+    st.ac = [FakeAc("hi", nm_north(0.1), -76.7, 5000)]   # overhead but high
+    assert m.update() == []
+    # drop it under the ceiling and it alerts
+    st.ac = [FakeAc("hi", nm_north(0.1), -76.7, 1200)]
+    assert m.update()[0].level == Level.ALERT
+
+
+def test_ceiling_is_adjustable_at_runtime():
+    s = settings(); s.single_ceiling = True; s.ceiling_agl_ft = 500.0
+    st = FakeStore(); m = AlertMonitor(st, s)
+    st.ac = [FakeAc("y", nm_north(0.3), -76.7, 1200)]    # 800 AGL
+    assert m.update() == []          # above a 500 ft ceiling
+    s.ceiling_agl_ft = 1500.0        # raise it mid-flight
+    assert m.update()[0].level == Level.ALERT
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fns:

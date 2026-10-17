@@ -118,9 +118,19 @@ pressure altitude to MSL and is a property of today's atmosphere. With
 a perfectly known elevation, a 1.0 inHg pressure error is still 1000 ft
 of AGL error.
 
-Both can be switched to MANUAL on the SETUP page, which is also where
-the alert radii and ceilings are adjustable. Ring changes are
-session-only unless saved.
+Both can be switched to MANUAL on the SETUP page.
+
+**Protected volume.** By default one ceiling covers the whole protected
+airspace: traffic above it is ignored however close it passes, and
+below it urgency comes from horizontal distance alone. Adjust it with
+the PROTECTED CEILING stepper in 100 ft steps.
+
+Switching to CEILING: PER-RING restores separate ceilings per alert
+level, which is quieter: a 1600 ft AGL aircraft 0.3 nm away is ALERT
+under a single 2000 ft ceiling but only ADVISORY under the tiered
+scheme. Single is simpler and more conservative; tiered trades some
+warning for fewer interruptions. Ring radii are adjustable in both
+modes. Changes are session-only unless saved.
 
 **Zoom to 5 or 10 nm when flying.** The alert rings are 0.5 to 3 nm, so
 at the 100 nm default they collapse into a dot at the centre of the
