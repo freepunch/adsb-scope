@@ -56,6 +56,7 @@ class MainWindow(QMainWindow):
 
         self.scope = AlertScopeView(store, cfg.max_range_nm, self.monitor,
                                     cfg.render_fps)
+        self.scope.set_map_enabled(getattr(cfg, "map_enabled", True))
         self.panel = DetailPanel(store)
 
         # scope click -> panel detail; panel row click -> scope highlight
@@ -177,6 +178,8 @@ class MainWindow(QMainWindow):
             self.scope.zoom_in()
         elif event.key() == Qt.Key_Minus:
             self.scope.zoom_out()
+        elif event.key() == Qt.Key_M:
+            self.scope.toggle_map()
         elif event.key() == Qt.Key_F11:
             self.showNormal() if self.isFullScreen() else self.showFullScreen()
         elif event.key() == Qt.Key_Escape:

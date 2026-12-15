@@ -223,6 +223,64 @@ def test_splash_respects_sound_flag():
     s.skip()
 
 
+def test_videomap_projection_matches_aircraft():
+    """Map points must land exactly where an aircraft at the same lat/lon would."""
+    from adsb_scope.videomap import project
+    from adsb_scope.geo import haversine_nm, bearing_deg
+    import math
+    home = (40.0054, -76.7928)
+    thv = (39.917, -76.873)
+    e, n = project(*home, *thv)
+    d = haversine_nm(*home, *thv)
+    b = math.radians(bearing_deg(*home, *thv))
+    assert abs(e - d * math.sin(b)) < 1e-9 and abs(n - d * math.cos(b)) < 1e-9
+    assert e < 0 and n < 0          # THV is south-west of York
+
+
+def test_videomap_localize_window_and_split():
+    from adsb_scope.videomap import localize
+    doc = {
+        "airports": [["NEAR", 40.1, -76.8, 1], ["FAR", 45.0, -70.0, 3]],
+        "runways": [[40.1, -76.80, 40.1, -76.79], [45.0, -70.0, 45.0, -70.01]],
+        # one line that leaves the window and comes back: should split in two
+        "lines": {"coast": [[-76.8, 40.0, -76.7, 40.0, -60.0, 40.0, -50.0, 40.0,
+                             -40.0, 40.0, -76.6, 40.1, -76.5, 40.1]]},
+    }
+    m = localize(doc, 40.0, -76.8, radius_nm=100)
+    assert [a[0] for a in m.airports] == ["NEAR"]
+    assert len(m.runways) == 1
+    assert len(m.lines["coast"]) == 2
+
+
+def test_videomap_detail_by_range():
+    from adsb_scope.videomap import airport_visibility
+    assert airport_visibility(5) == (1, 1, True)
+    assert airport_visibility(100)[2] is False      # no runways at long range
+    assert airport_visibility(400)[0] == 3          # only big airports
+
+
+def test_videomap_bundled_data_loads():
+    import gzip, json
+    from adsb_scope.videomap import DATA_PATH, localize
+    doc = json.load(gzip.open(DATA_PATH, "rt"))
+    m = localize(doc, 39.917, -76.873, radius_nm=30)
+    assert any(a[0] == "KTHV" for a in m.airports)
+    assert m.runways
+
+
+def test_videomap_missing_file_is_harmless():
+    import time
+    from pathlib import Path
+    from adsb_scope.videomap import VideoMap
+    vm = VideoMap(path=Path("/nonexistent/videomap.json.gz"))
+    vm.set_home(40.0, -76.8)
+    for _ in range(50):
+        if vm.error:
+            break
+        time.sleep(0.02)
+    assert vm.current() is None and "missing" in vm.error
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

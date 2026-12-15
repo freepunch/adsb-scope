@@ -2,10 +2,12 @@
 import math
 
 from PySide6.QtCore import Qt, QPointF, QTimer, Signal
-from PySide6.QtGui import QPainter, QPen, QColor, QFont, QPolygonF
+from PySide6.QtGui import (QPainter, QPen, QColor, QFont, QPolygonF,
+                           QPainterPath, QPixmap)
 from PySide6.QtWidgets import QWidget, QPushButton
 
 from ..hittest import polar_to_xy, hit_test
+from ..videomap import VideoMap, airport_visibility
 
 BG = QColor(6, 10, 8)
 RING = QColor(0, 80, 0)
@@ -13,6 +15,17 @@ RING_TEXT = QColor(0, 235, 120)      # neon green, readable on black
 SWEEP = QColor(0, 210, 0)
 TEXT = QColor(255, 255, 255)         # aircraft labels: white
 SELECTED = QColor(255, 190, 60)
+
+# video map: deliberately dim, it sits under everything else
+MAP_PENS = {
+    "coast":  (QColor(40, 95, 120), 1.2, Qt.SolidLine),
+    "lake":   (QColor(35, 80, 105), 1.0, Qt.SolidLine),
+    "border": (QColor(110, 100, 60), 1.2, Qt.DashLine),
+    "state":  (QColor(70, 80, 70), 1.0, Qt.DashLine),
+}
+MAP_RUNWAY = QColor(150, 150, 150)
+MAP_AIRPORT = QColor(95, 125, 110)
+MAP_LABEL = QColor(120, 150, 135)
 
 # selectable scope ranges in nm, nearest first
 RANGE_STEPS = [5, 10, 25, 50, 100, 200, 400]
@@ -27,6 +40,7 @@ QPushButton {
     font-weight: bold;
 }
 QPushButton:pressed { background-color: #1d5c3a; color: #ffffff; }
+QPushButton:checked { background-color: #1d5c3a; color: #ffffff; }
 """
 
 # altitude bands -> colour (ft, colour); warm = low, cool = high
@@ -76,6 +90,18 @@ class ScopeView(QWidget):
         self.zoom_in_btn.clicked.connect(self.zoom_in)
         self.zoom_out_btn.clicked.connect(self.zoom_out)
 
+        # video map underlay, toggled from the screen
+        self.videomap = VideoMap()
+        self.map_enabled = True
+        self._map_cache = None          # (key, QPixmap)
+        self.map_btn = QPushButton("MAP", self)
+        self.map_btn.setCheckable(True)
+        self.map_btn.setChecked(True)
+        self.map_btn.setFixedSize(64, 46)
+        self.map_btn.setStyleSheet(ZOOM_BTN_CSS.replace("font-size: 22px", "font-size: 15px"))
+        self.map_btn.setFocusPolicy(Qt.NoFocus)
+        self.map_btn.toggled.connect(self.set_map_enabled)
+
         fps = max(5, min(render_fps, 60))
         self._step = 60.0 / fps          # constant 60 deg/sec regardless of fps
         timer = QTimer(self)
@@ -113,7 +139,91 @@ class ScopeView(QWidget):
         y = self.height() - 46 - margin
         self.zoom_in_btn.move(margin, y - 46 - 6)
         self.zoom_out_btn.move(margin, y)
+        self.map_btn.move(self.width() - 64 - margin, y)
         super().resizeEvent(event)
+
+    # ---------- video map ----------
+
+    def set_map_enabled(self, on: bool):
+        self.map_enabled = bool(on)
+        if self.map_btn.isChecked() != self.map_enabled:
+            self.map_btn.setChecked(self.map_enabled)
+        self.update()
+
+    def toggle_map(self):
+        self.set_map_enabled(not self.map_enabled)
+
+    def _map_pixmap(self, cx, cy, radius):
+        """The map only changes with size, range or home, so render it once
+        into a pixmap and blit that every frame. Keeps the Pi 3 at frame rate."""
+        local = self.videomap.current()
+        if local is None:
+            return None
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), self.max_range_nm, id(local), dpr)
+        if self._map_cache and self._map_cache[0] == key:
+            return self._map_cache[1]
+
+        pm = QPixmap(int(self.width() * dpr), int(self.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        clip = QPainterPath()
+        clip.addEllipse(QPointF(cx, cy), radius, radius)
+        p.setClipPath(clip)
+
+        rng = self.max_range_nm
+        k = radius / rng
+        reach = rng * 1.5          # skip geometry well outside the scope
+
+        def pt(e, n):
+            return QPointF(cx + e * k, cy - n * k)
+
+        for layer in ("lake", "state", "border", "coast"):
+            colour, width, style = MAP_PENS[layer]
+            p.setPen(QPen(colour, width, style))
+            for run in local.lines.get(layer, ()):
+                es = [e for e, _ in run]
+                ns = [n for _, n in run]
+                if min(es) > reach or max(es) < -reach or min(ns) > reach or max(ns) < -reach:
+                    continue
+                path = QPainterPath(pt(*run[0]))
+                for e, n in run[1:]:
+                    path.lineTo(pt(e, n))
+                p.drawPath(path)
+
+        min_draw, min_label, runways = airport_visibility(rng)
+        if runways:
+            p.setPen(QPen(MAP_RUNWAY, 3 if rng <= 5 else 2.5 if rng <= 10 else 1.5))
+            for (e1, n1), (e2, n2) in local.runways:
+                if abs(e1) <= reach and abs(n1) <= reach:
+                    p.drawLine(pt(e1, n1), pt(e2, n2))
+
+        font = QFont()
+        font.setPointSize(7)
+        p.setFont(font)
+        placed = []
+        for ident, e, n, cls in local.airports:
+            if cls < min_draw or abs(e) > rng * 1.05 or abs(n) > rng * 1.05:
+                continue
+            q = pt(e, n)
+            p.setPen(QPen(MAP_AIRPORT, 1))
+            p.setBrush(Qt.NoBrush)
+            r = 3.0 if cls >= 2 else 2.0
+            p.drawEllipse(q, r, r)
+            # labels near the rim get cut by the circular clip; leave them off,
+            # and skip OurAirports' placeholder idents like "US-6460"
+            if (cls >= min_label and len(placed) < 60 and "-" not in ident
+                    and math.hypot(e, n) < rng * 0.85):
+                # crude declutter: skip a label that would sit on another
+                if all(abs(q.x() - x) > 34 or abs(q.y() - y) > 12 for x, y in placed):
+                    placed.append((q.x(), q.y()))
+                    p.setPen(MAP_LABEL)
+                    p.drawText(QPointF(q.x() + 5, q.y() + 11), ident)
+        p.end()
+        self._map_cache = (key, pm)
+        return pm
 
     def set_selected(self, hex_id: str | None):
         self.selected_hex = hex_id
@@ -174,6 +284,12 @@ class ScopeView(QWidget):
         p.fillRect(self.rect(), BG)
 
         cx, cy, radius = self.scope_geometry()
+
+        if self.map_enabled:
+            self.videomap.set_home(self.store.home_lat, self.store.home_lon)
+            pm = self._map_pixmap(cx, cy, radius)
+            if pm is not None:
+                p.drawPixmap(0, 0, pm)
 
         font = QFont()
         font.setPointSize(8)

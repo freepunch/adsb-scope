@@ -170,3 +170,14 @@ sudo bash deploy/install.sh && sudo reboot
 - Raw IQ demodulation straight from the SDR (own the DSP)
 - Message-rate-over-time charts per antenna test
 - Export coverage plots as images for side-by-side comparison
+
+## Video map
+
+The scope draws an ATC-style map underneath the traffic: coastlines, lakes,
+state and national borders, airports and runways. It is fully offline; the
+data lives in `adsb_scope/data/videomap.json.gz`, built from OurAirports and
+Natural Earth (both public domain) by `tools/build_videomap.py`. Detail scales
+with range: every strip and its runway at 5 to 25 nm, towered fields at 50 nm,
+coastlines and borders at long range. Tap MAP on the scope (or press M) to hide
+it; `"map_enabled": false` in config.json starts with it off. The map follows
+GPS and rebuilds itself after the receiver moves 2 nm.
