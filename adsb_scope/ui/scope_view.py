@@ -7,7 +7,7 @@ from PySide6.QtGui import (QPainter, QPen, QColor, QFont, QPolygonF,
 from PySide6.QtWidgets import QWidget, QPushButton
 
 from ..hittest import polar_to_xy, hit_test
-from ..videomap import VideoMap, airport_visibility
+from ..videomap import VideoMap, airport_visibility, runway_detail, centerline
 
 BG = QColor(6, 10, 8)
 RING = QColor(0, 80, 0)
@@ -23,7 +23,9 @@ MAP_PENS = {
     "border": (QColor(110, 100, 60), 1.2, Qt.DashLine),
     "state":  (QColor(70, 80, 70), 1.0, Qt.DashLine),
 }
-MAP_RUNWAY = QColor(150, 150, 150)
+MAP_RUNWAY = QColor(165, 165, 165)
+MAP_CENTERLINE = QColor(120, 120, 120)
+MAP_RWY_NUM = QColor(170, 170, 170)
 MAP_AIRPORT = QColor(95, 125, 110)
 MAP_LABEL = QColor(120, 150, 135)
 
@@ -194,11 +196,60 @@ class ScopeView(QWidget):
                 p.drawPath(path)
 
         min_draw, min_label, runways = airport_visibility(rng)
+        cl_min_ft, minor_ticks, show_nums = runway_detail(rng)
+        near = [rw for rw in local.runways
+                if abs(rw.le[0]) <= reach + 10 and abs(rw.le[1]) <= reach + 10]
+
+        if runways and cl_min_ft is not None:
+            # STARS-style extended centerlines: dashed, a tick every nm,
+            # and a longer cross tick at 5 nm where a final approach fix sits
+            dash = QPen(MAP_CENTERLINE, 1, Qt.CustomDashLine)
+            dash.setDashPattern([6, 5])
+            tick_pen = QPen(MAP_CENTERLINE, 1)
+            for rw in near:
+                if not rw.has_centerline or rw.length_ft < cl_min_ft:
+                    continue
+                for thr, far in ((rw.le, rw.he), (rw.he, rw.le)):
+                    end, ticks = centerline(thr, far)
+                    p.setPen(dash)
+                    p.drawLine(pt(*thr), pt(*end))
+                    p.setPen(tick_pen)
+                    for (tx, ty), (ux, uy), faf in ticks:
+                        if not (faf or minor_ticks):
+                            continue
+                        half = 7 if faf else 3      # pixels, so ticks stay legible
+                        c = pt(tx, ty)
+                        p.drawLine(QPointF(c.x() - ux * half, c.y() + uy * half),
+                                   QPointF(c.x() + ux * half, c.y() - uy * half))
+
         if runways:
-            p.setPen(QPen(MAP_RUNWAY, 3 if rng <= 5 else 2.5 if rng <= 10 else 1.5))
-            for (e1, n1), (e2, n2) in local.runways:
-                if abs(e1) <= reach and abs(n1) <= reach:
-                    p.drawLine(pt(e1, n1), pt(e2, n2))
+            p.setPen(QPen(MAP_RUNWAY, 3 if rng <= 5 else 2.5 if rng <= 10 else 1.5,
+                          Qt.SolidLine, Qt.FlatCap))
+            for rw in near:
+                p.drawLine(pt(*rw.le), pt(*rw.he))
+
+        if runways and show_nums:
+            # runway number just beyond its own threshold, like a chart
+            nfont = QFont()
+            nfont.setPointSize(8)
+            nfont.setBold(True)
+            p.setFont(nfont)
+            p.setPen(MAP_RWY_NUM)
+            fm = p.fontMetrics()
+            for rw in near:
+                if not rw.paved or rw.length_ft < 1500:
+                    continue
+                for ident, thr, far in ((rw.le_ident, rw.le, rw.he),
+                                        (rw.he_ident, rw.he, rw.le)):
+                    if not ident or ident.startswith("H"):
+                        continue
+                    a, b = pt(*thr), pt(*far)
+                    dx, dy = a.x() - b.x(), a.y() - b.y()
+                    d = math.hypot(dx, dy) or 1.0
+                    w = fm.horizontalAdvance(ident)
+                    off = 9 + w / 2
+                    c = QPointF(a.x() + dx / d * off, a.y() + dy / d * off)
+                    p.drawText(QPointF(c.x() - w / 2, c.y() + fm.ascent() / 2 - 1), ident)
 
         font = QFont()
         font.setPointSize(7)

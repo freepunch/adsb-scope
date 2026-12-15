@@ -177,7 +177,9 @@ The scope draws an ATC-style map underneath the traffic: coastlines, lakes,
 state and national borders, airports and runways. It is fully offline; the
 data lives in `adsb_scope/data/videomap.json.gz`, built from OurAirports and
 Natural Earth (both public domain) by `tools/build_videomap.py`. Detail scales
-with range: every strip and its runway at 5 to 25 nm, towered fields at 50 nm,
+with range: at 5 and 10 nm, runway numbers and STARS-style extended centerlines
+(dashed, a tick every nm, a long tick at the 5 nm fix) on paved runways of
+3000 ft or more; at 25 nm, centerlines for runways of 5000 ft or more; every strip and its runway out to 25 nm, towered fields at 50 nm,
 coastlines and borders at long range. Tap MAP on the scope (or press M) to hide
 it; `"map_enabled": false` in config.json starts with it off. The map follows
 GPS and rebuilds itself after the receiver moves 2 nm.

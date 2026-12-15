@@ -281,6 +281,27 @@ def test_videomap_missing_file_is_harmless():
     assert vm.current() is None and "missing" in vm.error
 
 
+def test_centerline_points_away_with_faf_tick():
+    from adsb_scope.videomap import centerline, FAF_NM, CENTERLINE_NM
+    # runway along the north axis: threshold at the north end, far end south
+    end, ticks = centerline((0.0, 0.5), (0.0, -0.5))
+    assert abs(end[0]) < 1e-9 and abs(end[1] - (0.5 + CENTERLINE_NM)) < 1e-9
+    assert len(ticks) == int(CENTERLINE_NM)
+    assert [t[2] for t in ticks].index(True) == int(FAF_NM) - 1
+    (tx, ty), (px, py), _ = ticks[0]
+    assert abs(ty - 1.5) < 1e-9 and abs(px) == 1.0 and py == 0.0   # tick is across
+
+
+def test_bundled_thv_runway_17_35():
+    import gzip, json
+    from adsb_scope.videomap import DATA_PATH, localize
+    doc = json.load(gzip.open(DATA_PATH, "rt"))
+    m = localize(doc, 39.917, -76.873, radius_nm=3)
+    rw = next(r for r in m.runways if r.le_ident == "17")
+    assert rw.he_ident == "35" and rw.has_centerline
+    assert rw.le[1] > rw.he[1]          # 17 threshold is the north end
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

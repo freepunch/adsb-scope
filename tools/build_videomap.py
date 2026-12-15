@@ -23,6 +23,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "adsb_scope" / "data" / "videomap.json.gz"
 
 AIRPORT_TYPES = {"large_airport": 3, "medium_airport": 2, "small_airport": 1}
+PAVED = ("ASP", "CON", "PEM", "BIT", "TAR", "PAV", "ASF")
 SIMPLIFY_DEG = 0.004     # ~0.25 nm; invisible even at the 5 nm range
 DECIMALS = 4             # ~10 m
 
@@ -121,8 +122,12 @@ def build(src: Path):
                 dlat = half_deg * math.cos(math.radians(hdg))
                 dlon = half_deg * math.sin(math.radians(hdg)) / max(math.cos(math.radians(clat)), 0.01)
                 la1, lo1, la2, lo2 = clat - dlat, clon - dlon, clat + dlat, clon + dlon
+            surface = (r["surface"] or "").upper()
+            paved = int(any(k in surface for k in PAVED))
             runways.append([round(la1, DECIMALS), round(lo1, DECIMALS),
-                            round(la2, DECIMALS), round(lo2, DECIMALS)])
+                            round(la2, DECIMALS), round(lo2, DECIMALS),
+                            r["le_ident"].strip(), r["he_ident"].strip(),
+                            int(_f(r["length_ft"]) or 0), paved])
 
     layers = {
         "coast": lines_from_geojson(src / "ne_10m_coastline.geojson"),
@@ -130,7 +135,7 @@ def build(src: Path):
         "state": lines_from_geojson(src / "ne_10m_admin_1_states_provinces_lines.geojson"),
         "lake": lines_from_geojson(src / "ne_10m_lakes.geojson"),
     }
-    doc = {"version": 1, "airports": airports, "runways": runways, "lines": layers}
+    doc = {"version": 2, "airports": airports, "runways": runways, "lines": layers}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(OUT, "wt", encoding="utf-8") as fh:
         json.dump(doc, fh, separators=(",", ":"))

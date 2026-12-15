@@ -26,12 +26,45 @@ def project(home_lat, home_lon, lat, lon):
     return d * math.sin(b), d * math.cos(b)
 
 
+CENTERLINE_NM = 10.0       # extended centerline length off each threshold
+CENTERLINE_MIN_FT = 3000   # only paved runways at least this long get one
+FAF_NM = 5.0               # long cross tick, roughly where a final approach fix sits
+
+
+@dataclass
+class Runway:
+    le: tuple              # (east_nm, north_nm) of the low-numbered threshold
+    he: tuple
+    le_ident: str = ""
+    he_ident: str = ""
+    length_ft: int = 0
+    paved: bool = False
+
+    @property
+    def has_centerline(self) -> bool:
+        return self.paved and self.length_ft >= CENTERLINE_MIN_FT
+
+
+def centerline(threshold, far_end, length_nm=CENTERLINE_NM):
+    """Extended centerline for landing on the runway that starts at
+    `threshold`: returns (outer end point, [(tick_point, unit_perp, is_faf)])
+    with a tick every nm. Aircraft on final fly in along this line."""
+    (x1, y1), (x2, y2) = threshold, far_end
+    dx, dy = x1 - x2, y1 - y2
+    d = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / d, dy / d                 # pointing out, away from the runway
+    px, py = -uy, ux
+    ticks = [((x1 + ux * i, y1 + uy * i), (px, py), i == FAF_NM)
+             for i in range(1, int(length_nm) + 1)]
+    return (x1 + ux * length_nm, y1 + uy * length_nm), ticks
+
+
 @dataclass
 class LocalMap:
     """Everything the scope needs, already in nm relative to home."""
     home: tuple
     lines: dict = field(default_factory=dict)     # layer -> [[(e,n),...], ...]
-    runways: list = field(default_factory=list)   # [((e1,n1),(e2,n2)), ...]
+    runways: list = field(default_factory=list)   # [Runway, ...]
     airports: list = field(default_factory=list)  # [(ident, e, n, cls), ...]
 
 
@@ -66,10 +99,13 @@ def localize(doc, home_lat, home_lon, radius_nm=WINDOW_NM) -> LocalMap:
             if len(run) > 1:
                 kept.append(run)
         out.lines[layer] = kept
-    for la1, lo1, la2, lo2 in doc["runways"]:
+    for rw in doc["runways"]:
+        la1, lo1, la2, lo2 = rw[:4]
         if inside(la1, lo1):
-            out.runways.append((project(home_lat, home_lon, la1, lo1),
-                                project(home_lat, home_lon, la2, lo2)))
+            le, he, length, paved = (rw[4:8] if len(rw) >= 8 else ("", "", 0, 0))
+            out.runways.append(Runway(project(home_lat, home_lon, la1, lo1),
+                                      project(home_lat, home_lon, la2, lo2),
+                                      le, he, length, bool(paved)))
     for ident, lat, lon, cls in doc["airports"]:
         if inside(lat, lon):
             e, n = project(home_lat, home_lon, lat, lon)
@@ -77,6 +113,19 @@ def localize(doc, home_lat, home_lon, radius_nm=WINDOW_NM) -> LocalMap:
     # big fields first so their labels win when text would collide
     out.airports.sort(key=lambda a: -a[3])
     return out
+
+
+def runway_detail(range_nm: float):
+    """(centerline minimum runway ft or None, nm ticks, runway numbers).
+
+    Close in, every paved runway of 3000 ft or more gets a ticked centerline.
+    At 25 nm only the long runways keep one, with just the 5 nm fix tick,
+    otherwise the ticks from a dozen strips turn into noise."""
+    if range_nm <= 10:
+        return CENTERLINE_MIN_FT, True, True
+    if range_nm <= 25:
+        return 5000, False, False
+    return None, False, False
 
 
 def airport_visibility(range_nm: float):
