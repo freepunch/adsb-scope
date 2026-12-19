@@ -21,6 +21,8 @@ class Aircraft:
     altitude_ft: Optional[int] = None
     ground_speed_kt: Optional[int] = None
     track_deg: Optional[float] = None
+    vert_rate_fpm: Optional[int] = None
+    squawk: str = ""
     last_seen: float = field(default_factory=time.time)
     dist_nm: Optional[float] = None
     bearing: Optional[float] = None

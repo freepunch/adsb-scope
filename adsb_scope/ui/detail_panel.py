@@ -123,24 +123,30 @@ class DetailPanel(QWidget):
         lay.addWidget(self.detail_hex)
 
         grid = QGridLayout()
-        grid.setVerticalSpacing(10)
+        grid.setVerticalSpacing(8)
         self.fields: dict[str, QLabel] = {}
         labels = [
             ("Altitude", "alt"), ("Vertical", "vert"),
             ("Ground speed", "gs"), ("Track", "track"),
             ("Distance", "dist"), ("Bearing", "brg"),
             ("Latitude", "lat"), ("Longitude", "lon"),
-            ("Last seen", "age"), ("", ""),
+            ("Last seen", "age"), ("Squawk", "sqk"),
         ]
         for i, (title, key) in enumerate(labels):
             if not key:
                 continue
             row, col = divmod(i, 2)
             box = QVBoxLayout()
+            # no layout margins: on the 600 px panel the default 11 px a side
+            # squeezed the values until Qt clipped the tops off the digits
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(1)
             k = QLabel(title.upper())
             k.setStyleSheet(KEY_CSS)
             v = QLabel("—")
             v.setStyleSheet(VALUE_CSS)
+            v.setMinimumHeight(26)     # 17 px bold digits need ~24 px
+            k.setMinimumHeight(15)
             box.addWidget(k)
             box.addWidget(v)
             holder = QWidget()
@@ -229,9 +235,11 @@ class DetailPanel(QWidget):
             return
         self.detail_call.setText(ac.callsign or "(no callsign)")
         self.detail_hex.setText(f"ICAO {ac.hex_id.upper()}")
-        vert = None
+        vert = ac.vert_rate_fpm
         self.fields["alt"].setText(self._fmt(ac.altitude_ft, "{:,}", " ft"))
-        self.fields["vert"].setText(self._fmt(vert, "{}", " fpm"))
+        self.fields["vert"].setText(self._fmt(vert, "{:+,}", " fpm") if vert else
+                                    ("level" if vert == 0 else "—"))
+        self.fields["sqk"].setText(ac.squawk or "—")
         self.fields["gs"].setText(self._fmt(ac.ground_speed_kt, "{}", " kt"))
         self.fields["track"].setText(self._fmt(ac.track_deg, "{:.0f}", "°"))
         self.fields["dist"].setText(self._fmt(ac.dist_nm, "{:.1f}", " nm"))

@@ -58,6 +58,10 @@ def parse_sbs_line(line: str) -> tuple[str, dict] | None:
     elif msg_type == "4" and len(parts) >= 14:
         fields["ground_speed_kt"] = _to_int(parts[12])
         fields["track_deg"] = _to_float(parts[13])
+        if len(parts) >= 17:
+            fields["vert_rate_fpm"] = _to_int(parts[16])
+    if len(parts) >= 18 and parts[17].strip().isdigit():
+        fields["squawk"] = parts[17].strip()     # MSG,6 (and some 5s) carry it
     if not fields:
         return None
     return hex_id, fields

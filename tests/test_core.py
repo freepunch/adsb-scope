@@ -302,6 +302,18 @@ def test_bundled_thv_runway_17_35():
     assert rw.le[1] > rw.he[1]          # 17 threshold is the north end
 
 
+def test_sbs_vertical_rate_and_squawk():
+    from adsb_scope.sbs_client import parse_sbs_line
+    h, f = parse_sbs_line("MSG,4,1,1,A3970F,1,,,,,,,295,154,,,-1472,,,,,0")
+    assert h == "a3970f" and f["vert_rate_fpm"] == -1472 and f["ground_speed_kt"] == 295
+    h, f = parse_sbs_line("MSG,6,1,1,A3970F,1,,,,,,,,,,,,4521,0,0,0,0")
+    assert f == {"squawk": "4521"}
+    # readsb's real MSG,4 from the deck log, 704 fpm climb
+    _, f = parse_sbs_line("MSG,4,1,1,A5AD90,1,2026/09/02,01:10:03.298,2026/09/02,"
+                          "01:10:03.307,,,191,262,,,704,,,,,0")
+    assert f["vert_rate_fpm"] == 704 and "squawk" not in f
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
